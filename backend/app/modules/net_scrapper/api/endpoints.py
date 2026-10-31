@@ -5,7 +5,7 @@ Prefix: /api/v1/scrapper
 from fastapi import APIRouter, Depends, Query, BackgroundTasks
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, desc, text, text
+from sqlalchemy import select, func, text, desc, text, text
 from uuid import UUID
 from datetime import datetime, timezone
 import asyncio
