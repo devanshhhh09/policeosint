@@ -14,6 +14,7 @@ const RISK_BORDER = (r: number) =>
 
 export default function IPDRPage() {
   const fileRef = useRef<HTMLInputElement>(null)
+  const [riskOpen, setRiskOpen] = useState(false)
   const [file, setFile]         = useState<File | null>(null)
   const [loading, setLoading]   = useState(false)
   const [result, setResult]     = useState<any>(null)
@@ -30,7 +31,21 @@ export default function IPDRPage() {
 
   const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0]
-    if (f) { setFile(f); setResult(null); setError('') }
+    if (!f) return
+    const ext = f.name.toLowerCase().split('.').pop()
+    if (ext !== 'pdf' && ext !== 'csv') {
+      setFile(null); setResult(null); e.target.value = ''
+      setError('Unsupported file type. Please upload a PDF or CSV file.'); return
+    }
+    if (f.size === 0) {
+      setFile(null); setResult(null); e.target.value = ''
+      setError('The selected file is empty.'); return
+    }
+    if (f.size > 50 * 1024 * 1024) {
+      setFile(null); setResult(null); e.target.value = ''
+      setError('File too large — max 50MB.'); return
+    }
+    setFile(f); setResult(null); setError('')
   }
 
   const analyze = async () => {
@@ -52,8 +67,8 @@ export default function IPDRPage() {
 
   // Build filter options from results
   const allResults: any[] = result?.results || []
-  const countries = ['all', ...Array.from(new Set(allResults.map((r:any) => r.country).filter(Boolean)))]
-  const isps      = ['all', ...Array.from(new Set(allResults.map((r:any) => r.isp).filter(Boolean)))]
+  const countries = ['all', ...Array.from(new Set(allResults.map((r:any) => r.country).filter(Boolean))).sort((a: string, b: string) => a.localeCompare(b))]
+  const isps      = ['all', ...Array.from(new Set(allResults.map((r:any) => r.isp).filter(Boolean))).sort((a: string, b: string) => a.localeCompare(b))]
 
   // Apply filters
   const filtered = allResults
@@ -94,7 +109,7 @@ export default function IPDRPage() {
         <div>
           <h1 className="page-title">IPDR Analyzer</h1>
           <p className="text-gray-500 text-sm">
-            Upload IPDR PDF → Extract all IPv4/IPv6 → GeoIP enrichment → ISP · ASN · Risk scoring
+            Upload IPDR PDF or CSV → Extract all IPv4/IPv6 → GeoIP enrichment → ISP · ASN · Risk scoring
           </p>
         </div>
       </div>
@@ -121,14 +136,14 @@ export default function IPDRPage() {
                 </>
               ) : (
                 <>
-                  <p className="text-gray-400 font-medium">Click to upload IPDR PDF</p>
+                  <p className="text-gray-400 font-medium">Upload PDF or CSV</p>
                   <p className="text-gray-600 text-xs mt-1">
-                    Supports court-issued IPDR records · Max 50MB
+                    Court-issued IPDR PDF, or CSV with an IP column (ip, source_ip, public_ip…) · Max 50MB
                   </p>
                 </>
               )}
             </div>
-            <input ref={fileRef} type="file" accept=".pdf" className="hidden" onChange={handleFile} />
+            <input ref={fileRef} type="file" accept=".pdf,.csv" className="hidden" onChange={handleFile} />
           </div>
           <div className="flex flex-col gap-2 pt-2">
             <button onClick={analyze} disabled={!file || loading} className="btn-primary px-6 py-3">
@@ -148,7 +163,7 @@ export default function IPDRPage() {
         {loading && (
           <div className="mt-4 flex items-center gap-3 text-sm text-teal-400">
             <span className="spinner w-5 h-5" />
-            Extracting IPs from PDF… Querying IPinfo for all addresses… This may take 30–60 seconds.
+            Extracting IPs from file… Querying IPinfo for all addresses… This may take 30–60 seconds.
           </div>
         )}
 
@@ -231,11 +246,21 @@ export default function IPDRPage() {
           {/* High risk IPs alert */}
           {result.high_risk_ips?.length > 0 && (
             <div className="card p-4 mb-5 border-red-900 bg-red-950/20">
-              <h3 className="text-sm font-semibold text-red-400 mb-2 flex items-center gap-2">
+              <div className="flex items-center justify-between mb-2">
+                <h3 className="text-sm font-semibold text-red-400 flex items-center gap-2">
                 <i className="ti ti-alert-triangle text-lg" />
-                {result.high_risk_ips.length} High Risk IP{result.high_risk_ips.length > 1 ? 's' : ''} detected
+                {result.summary.high_risk_count} High Risk IP{result.summary.high_risk_count > 1 ? 's' : ''} detected{result.summary.high_risk_count > result.high_risk_ips.length && ` (top ${result.high_risk_ips.length} shown)`}
               </h3>
-              <div className="flex flex-wrap gap-2">
+                <div className="flex gap-2">
+                  <button onClick={() => setRiskOpen(true)} disabled={riskOpen} className="text-xs px-2 py-1 rounded border border-red-900 text-red-300 hover:bg-red-950/40 disabled:opacity-40 disabled:cursor-default flex items-center gap-1">
+                    <i className="ti ti-chevrons-down" />Expand all
+                  </button>
+                  <button onClick={() => setRiskOpen(false)} disabled={!riskOpen} className="text-xs px-2 py-1 rounded border border-red-900 text-red-300 hover:bg-red-950/40 disabled:opacity-40 disabled:cursor-default flex items-center gap-1">
+                    <i className="ti ti-chevrons-up" />Collapse all
+                  </button>
+                </div>
+              </div>
+              <div className={`flex flex-wrap gap-2 ${riskOpen ? '' : 'hidden'}`}>
                 {result.high_risk_ips.map((r: any) => (
                   <div key={r.ip} className="flex items-center gap-2 bg-red-950/30 border
                                               border-red-900 rounded-lg px-3 py-1.5 text-xs">
@@ -328,7 +353,7 @@ export default function IPDRPage() {
                 <label className="text-xs text-gray-500 mb-1 block">ISP / Organization</label>
                 <select value={filterISP} onChange={e => setFilterISP(e.target.value)}
                   className="select-field w-full text-xs">
-                  {isps.slice(0, 20).map(i => (
+                  {isps.map(i => (
                     <option key={i} value={i}>{i === 'all' ? 'All ISPs' : i}</option>
                   ))}
                 </select>
@@ -345,7 +370,7 @@ export default function IPDRPage() {
               </div>
               <div className="self-end">
                 <span className="text-xs text-gray-500">
-                  Showing {filtered.length} of {allResults.length} IPs
+                  Showing {filtered.length} of {allResults.length} IPs{result.summary.total_ips_found > allResults.length && ` · ${result.summary.total_ips_found} total (top ${allResults.length} by risk shown)`}
                 </span>
               </div>
             </div>
